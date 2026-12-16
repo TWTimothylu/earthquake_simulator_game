@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>地震模擬器 — 建造你的建築，看它撐多久</title>
+<style>
+  :root {
+    --panel: rgba(18, 24, 33, 0.82);
+    --line: rgba(255, 255, 255, 0.1);
+    --text: #e8edf3;
+    --muted: #93a1b2;
+    --accent: #ffb020;
+    --danger: #ff4d4f;
+    --ok: #3ccf91;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a222c; color: var(--text);
+    font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  canvas#view { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  .panel { position: absolute; background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 13px; }
+  .panel h3 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .08em; }
+  .panel h3:first-child { margin-top: 0; }
+  #left { left: 12px; top: 64px; bottom: 12px; width: 236px; overflow-y: auto; }
+  #right { right: 12px; top: 64px; width: 250px; max-height: calc(100% - 76px); overflow-y: auto; }
+  #topbar { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 12px;
+    padding: 0 16px; background: linear-gradient(180deg, rgba(10,14,20,.85), rgba(10,14,20,.0)); pointer-events: none; }
+  #topbar .title { font-weight: 800; font-size: 18px; letter-spacing: .04em; }
+  #topbar .title span { color: var(--accent); }
+  #topbar .sub { color: var(--muted); font-size: 12px; }
+  #topbar .spacer { flex: 1; }
+  #topbar button { pointer-events: auto; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  button, select, input { font-family: inherit; }
+  .btn { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 8px; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s; text-align: left;
+    display: flex; align-items: center; gap: 6px; }
+  .btn:hover { background: rgba(255,255,255,0.12); }
+  .btn.active { border-color: var(--accent); background: rgba(255,176,32,0.16); }
+  .btn .key { margin-left: auto; color: var(--muted); font-size: 11px; }
+  .btn.center { justify-content: center; text-align: center; }
+  .btn.primary { background: linear-gradient(180deg, #ff9a1f, #e8590c); border: none; font-weight: 700; font-size: 15px;
+    padding: 11px; justify-content: center; color: #fff; box-shadow: 0 4px 14px rgba(232,89,12,.35); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger { color: #ffb3b3; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid rgba(255,255,255,.25); }
+  .icon { width: 18px; text-align: center; flex: none; }
+  .matinfo { color: var(--muted); font-size: 11.5px; line-height: 1.5; margin-top: 6px; min-height: 34px; }
+  .bar { height: 6px; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; }
+  .row label { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat { background: rgba(255,255,255,.05); border-radius: 8px; padding: 6px 8px; }
+  .stat b { display: block; font-size: 16px; }
+  .stat small { color: var(--muted); font-size: 11px; }
+  select { width: 100%; background: #10161e; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .seg { display: flex; background: rgba(255,255,255,.05); border-radius: 8px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; border: none; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+  .seg button.active { background: rgba(255,176,32,.2); color: var(--text); }
+  .hint { color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+  .hint kbd { background: rgba(255,255,255,.1); border-radius: 4px; padding: 0 4px; font-family: inherit; font-size: 11px; }
+  .magbig { font-size: 26px; font-weight: 800; text-align: center; margin: 4px 0 0; }
+  .magbig small { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+  /* HUD */
+  #hud { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: none; gap: 10px; align-items: stretch; }
+  #hud .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; text-align: center; min-width: 110px; backdrop-filter: blur(8px); }
+  #hud .card small { display: block; color: var(--muted); font-size: 11px; }
+  #hud .card b { font-size: 26px; font-variant-numeric: tabular-nums; }
+  #hud .card.int b { color: var(--accent); }
+  #hudbars { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: 380px; display: none;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+  #hudbars .row span { font-variant-numeric: tabular-nums; }
+  #hudbars .bar { height: 8px; }
+  #simctl { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; }
+  #simctl .btn { padding: 9px 14px; }
+  #seismo { position: absolute; right: 12px; bottom: 12px; width: 300px; height: 110px; display: none; padding: 6px; }
+  #seismo canvas { width: 100%; height: 100%; display: block; }
+  #seismo .lbl { position: absolute; left: 12px; top: 6px; font-size: 11px; color: var(--muted); }
+  #countdown { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none;
+    font-size: 120px; font-weight: 900; color: #fff; text-shadow: 0 6px 30px rgba(0,0,0,.6); }
+
+  #modal { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
+  #modal .box { width: min(420px, 92vw); background: #151c25; border: 1px solid var(--line); border-radius: 16px; padding: 22px; text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  #modal h2 { margin: 0 0 4px; font-size: 26px; }
+  #modal .big { font-size: 48px; font-weight: 900; color: var(--accent); margin: 8px 0; font-variant-numeric: tabular-nums; }
+  #modal .detail { color: var(--muted); line-height: 1.7; font-size: 14px; }
+  #modal .actions { display: flex; gap: 8px; margin-top: 16px; }
+  #modal .actions .btn { flex: 1; justify-content: center; }
+  #modal .record { margin-top: 10px; color: var(--ok); font-weight: 700; }
+  #toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111a; border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  .sim-hidden { display: none !important; }
+
+  @media (max-width: 760px) {
+    #left { width: 190px; font-size: 12px; top: 56px; }
+    #right { width: 190px; top: 56px; }
+    #topbar .sub { display: none; }
+    #hudbars { width: 300px; }
+    #seismo { width: 200px; height: 80px; }
+    #hud .card b { font-size: 20px; }
+    #hud .card { min-width: 80px; padding: 6px 8px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+
+  <div id="topbar">
+    <div class="title">地震<span>模擬器</span></div>
+    <div class="sub">設計你的建築，放上震動台，看看它能撐多久</div>
+    <div class="spacer"></div>
+    <button class="btn" id="muteBtn" title="音效">🔊 音效</button>
+  </div>
+
+  <!-- 左：建造面板 -->
+  <div class="panel" id="left">
+    <h3>零件</h3>
+    <div class="grid" id="typeBtns"></div>
+    <h3>材料</h3>
+    <div class="grid" id="matBtns"></div>
+    <div class="matinfo" id="matInfo"></div>
+    <h3>工具</h3>
+    <div class="grid">
+      <button class="btn active" id="toolPlace"><span class="icon">✚</span>放置</button>
+      <button class="btn" id="toolErase"><span class="icon">✖</span>刪除<span class="key">X</span></button>
+      <button class="btn" id="rotBtn"><span class="icon">⟳</span>旋轉<span class="key">R</span></button>
+      <button class="btn" id="undoBtn"><span class="icon">↶</span>復原<span class="key">^Z</span></button>
+    </div>
+    <h3>範例建築</h3>
+    <select id="presetSel">
+      <option value="">— 載入範例 —</option>
+      <option value="house">木造平房</option>
+      <option value="frame">鋼骨框架大樓</option>
+      <option value="tower">磚造高塔</option>
+      <option value="pyramid">混凝土金字塔</option>
+      <option value="core">鋼筋混凝土核心筒</option>
+    </select>
+    <div class="grid" style="margin-top:6px">
+      <button class="btn center danger" id="clearBtn">清空</button>
+      <button class="btn center" id="shareBtn">分享連結</button>
+    </div>
+    <h3>建築統計</h3>
+    <div class="stats">
+      <div class="stat"><b id="stCount">0</b><small>零件數</small></div>
+      <div class="stat"><b id="stHeight">0</b><small>高度 (m)</small></div>
+      <div class="stat"><b id="stMass">0</b><small>重量 (噸)</small></div>
+      <div class="stat"><b id="stCost">0</b><small>造價 (萬元)</small></div>
+    </div>
+    <h3>操作說明</h3>
+    <div class="hint">
+      <kbd>左鍵</kbd> 放置零件（點在方塊側面可往旁邊延伸）<br>
+      <kbd>右鍵</kbd> 刪除零件<br>
+      <kbd>拖曳</kbd> 旋轉視角・<kbd>滾輪</kbd> 縮放・<kbd>右鍵拖曳</kbd> 平移<br>
+      <kbd>1–5</kbd> 切換零件・<kbd>空白鍵</kbd> 開始地震<br>
+      只有「相互接觸」的零件會被接合；細柱子側面不會與旁邊零件相連。
+    </div>
+  </div>
+
+  <!-- 右：地震設定 -->
+  <div class="panel" id="right">
+    <h3>測試模式</h3>
+    <div class="seg" id="modeSeg">
+      <button data-v="endurance" class="active">耐久挑戰</button>
+      <button data-v="fixed">固定規模</button>
+    </div>
+    <div class="hint" id="modeHint" style="margin-top:6px"></div>
+    <h3 id="magLabel">起始規模</h3>
+    <div class="magbig"><span id="magVal">4.5</span> <small id="magInt"></small></div>
+    <input type="range" id="magRange" min="3" max="9.5" step="0.1" value="4.5">
+    <div id="durRow">
+      <h3>持續時間</h3>
+      <div class="seg" id="durSeg">
+        <button data-v="15">15 秒</button>
+        <button data-v="30" class="active">30 秒</button>
+        <button data-v="60">60 秒</button>
+      </div>
+    </div>
+    <h3>震動方向</h3>
+    <div class="seg" id="dirSeg">
+      <button data-v="x">單向水平</button>
+      <button data-v="xz" class="active">雙向水平</button>
+      <button data-v="xyz">含垂直</button>
+    </div>
+    <h3>地基</h3>
+    <div class="row"><label for="anchorChk">底層零件固定在震動台上</label><input type="checkbox" id="anchorChk" checked></div>
+    <div style="height:10px"></div>
+    <button class="btn primary" id="startBtn" style="width:100%">▶ 開始地震</button>
+    <h3>最佳紀錄（耐久挑戰）</h3>
+    <div class="hint" id="bestRec">尚無紀錄</div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="card"><small>經過時間</small><b id="hTime">0.0</b></div>
+    <div class="card"><small>地震規模</small><b id="hMag">M 0.0</b></div>
+    <div class="card int"><small>震度</small><b id="hInt">0</b></div>
+    <div class="card"><small>最大加速度</small><b id="hPga" style="font-size:20px">0 gal</b></div>
+  </div>
+  <div id="hudbars">
+    <div class="row"><label>結構完整度（接合點）</label><span id="hJoint">100%</span></div>
+    <div class="bar"><i id="hJointBar" style="width:100%;background:var(--ok)"></i></div>
+    <div class="row" style="margin-top:8px"><label>倒塌程度（達 40% 即判定倒塌）</label><span id="hCol">0%</span></div>
+    <div class="bar"><i id="hColBar" style="width:0%;background:var(--danger)"></i></div>
+  </div>
+  <div id="simctl">
+    <button class="btn" id="backBtn">⏹ 返回設計</button>
+    <button class="btn" id="restartBtn">↻ 重新測試</button>
+    <button class="btn" id="slowBtn">🐢 慢動作</button>
+  </div>
+  <div class="panel" id="seismo"><div class="lbl">地震儀（震動台加速度）</div><canvas id="seismoCanvas" width="600" height="220"></canvas></div>
+  <div id="countdown"></div>
+
+  <div id="modal"><div class="box">
+    <h2 id="mTitle">建築倒塌了！</h2>
+    <div class="detail" id="mSub"></div>
+    <div class="big" id="mBig">0.0 秒</div>
+    <div class="detail" id="mDetail"></div>
+    <div class="record" id="mRecord"></div>
+    <div class="actions">
+      <button class="btn" id="mBack">返回設計</button>
+      <button class="btn" id="mWatch">繼續觀看</button>
+      <button class="btn active" id="mRetry">再測一次</button>
+    </div>
+  </div></div>
+  <div id="toast"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as CANNON from 'cannon-es';
+
+// ============================================================
+//  定義：零件與材料
+// ============================================================
+const N = 10;            // 震動台格數 (N x N)
+const MAXH = 16;         // 最大高度 (m)
+const TABLE_T = 0.5;     // 震動台厚度
+
+const TYPES = {
+  cube:   { name: '方塊', icon: '■', size: [1, 1, 1],       reach: 'xz', factor: 1.0 },
+  pillar: { name: '柱子', icon: '▮', size: [0.35, 1, 0.35], reach: '',   factor: 0.6 },
+  slab:   { name: '樓板', icon: '▬', size: [1, 0.25, 1],    reach: 'xz', factor: 0.75 },
+  wall:   { name: '牆',   icon: '▭', size: [1, 1, 0.25],    reach: 'x',  factor: 0.8 },
+  beam:   { name: '樑',   icon: '═', size: [1, 0.25, 0.35], reach: 'x',  factor: 0.65 },
+};
+const TYPE_KEYS = Object.keys(TYPES);
+
+const MATS = {
+  wood:     { name: '木材',       color: 0xc8955a, density: 0.6, strength: 20,  cost: 1.0, rough: 0.85, metal: 0.0,
+              desc: '輕巧有韌性，但強度普通。' },
+  brick:    { name: '磚塊',       color: 0xb4553e, density: 1.9, strength: 45,  cost: 1.5, rough: 0.9,  metal: 0.0,
+              desc: '又重又脆，地震中最危險的材料。' },
+  concrete: { name: '混凝土',     color: 0xb3b5b8, density: 2.4, strength: 80, cost: 2.5, rough: 0.95, metal: 0.0,
+              desc: '耐壓但抗拉差，重量大。' },
+  rc:       { name: '鋼筋混凝土', color: 0x7b8796, density: 2.5, strength: 200, cost: 5.0, rough: 0.8,  metal: 0.1,
+              desc: '加了鋼筋，強度大增，現代建築主力。' },
+  steel:    { name: '鋼材',       color: 0x4f7bb3, density: 7.8, strength: 380, cost: 9.0, rough: 0.4,  metal: 0.6,
+              desc: '強度最高、韌性好，但很重也很貴。' },
+};
+const MAT_KEYS = Object.keys(MATS);
+
+// ============================================================
+//  狀態
+// ============================================================
+const state = {
+  mode: 'build',      // build | sim
+  type: 'cube',
+  mat: 'concrete',
+  tool: 'place',
+  rot: 0,
+  quake: { mode: 'endurance', mag: 4.5, dur: 30, dir: 'xz', anchor: true },
+  speed: 1,
+  muted: false,
+};
+let pieces = [];
+let nextId = 1;
+const undoStack = [];
+
+// ============================================================
+//  幾何工具
+// ============================================================
+function dims(p) {
+  const s = TYPES[p.type].size;
+  return p.rot ? [s[2], s[1], s[0]] : [s[0], s[1], s[2]];
+}
+function hOf(p) { return TYPES[p.type].size[1]; }
+function cellX(x) { return x - N / 2 + 0.5; }
+function centerOf(p) {
+  return new THREE.Vector3(cellX(p.x), p.y + hOf(p) / 2, cellX(p.z));
+}
+function reaches(p, axis) {
+  let r = TYPES[p.type].reach;
+  if (p.rot) r = r.split('').map(c => c === 'x' ? 'z' : c === 'z' ? 'x' : c).join('');
+  return r.includes(axis);
+}
+function volume(p) { const d = dims(p); return d[0] * d[1] * d[2]; }
+function massOf(p) { return Math.max(0.12, volume(p) * MATS[p.mat].density); }
+const STR_SCALE = 0.7; // 強度換算 (N)
+function strengthOf(p) { return MATS[p.mat].strength * TYPES[p.type].factor * STR_SCALE; }
+function overlapsAny(np, ignore) {
+  const h = hOf(np);
+  for (const p of pieces) {
+    if (p === ignore || p.x !== np.x || p.z !== np.z) continue;
+    if (np.y < p.y + hOf(p) - 1e-6 && p.y < np.y + h - 1e-6) return true;
+  }
+  return false;
+}
+
+// 計算接合點
+function computeJoints(list) {
+  const joints = [];
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const aTop = a.y + hOf(a), bTop = b.y + hOf(b);
+      let ok = false, factor = 1;
+      if (dx === 0 && dz === 0) {
+        if (Math.abs(aTop - b.y) < 0.01 || Math.abs(bTop - a.y) < 0.01) ok = true;
+      } else if (Math.abs(dx) + Math.abs(dz) === 1) {
+        const axis = dx !== 0 ? 'x' : 'z';
+        if (reaches(a, axis) && reaches(b, axis)) {
+          const ov = Math.min(aTop, bTop) - Math.max(a.y, b.y);
+          if (ov > 0.1) { ok = true; factor = 0.45 + 0.55 * Math.min(1, ov); }
+        }
+      }
+      if (ok) joints.push({ a: i, b: j, strength: Math.min(strengthOf(a), strengthOf(b)) * factor,
+        vsign: (dx === 0 && dz === 0) ? (a.y < b.y ? 1 : -1) : 0 });
+    }
+  }
+  return joints;
+}
+
+// ============================================================
+//  Three.js 場景
+// ============================================================
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb8cc);
+scene.fog = new THREE.Fog(0x9fb8cc, 40, 110);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
+camera.position.set(13, 11, 15);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 2.5, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 4;
+controls.maxDistance = 60;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x6b5a45, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+sun.position.set(14, 26, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
+sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+// 程序材質
+function makeTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+  if (kind === 'wood') {
+    for (let i = 0; i < 40; i++) {
+      g.strokeStyle = `rgba(90,50,20,${rnd(0.05, 0.22)})`; g.lineWidth = rnd(0.5, 2.5);
+      const y = rnd(0, 128); g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= 128; x += 16) g.lineTo(x, y + Math.sin(x * 0.05 + i) * 3);
+      g.stroke();
+    }
+  } else if (kind === 'brick') {
+    g.fillStyle = '#ddd'; g.fillRect(0, 0, 128, 128);
+    const bh = 16, bw = 32;
+    for (let r = 0; r < 8; r++) for (let k = -1; k < 5; k++) {
+      const off = (r % 2) * bw / 2;
+      const l = rnd(0.82, 1);
+      g.fillStyle = `rgb(${255 * l},${255 * l * rnd(0.92, 1)},${255 * l * rnd(0.9, 1)})`;
+      g.fillRect(k * bw + off + 2, r * bh + 2, bw - 3, bh - 3);
+    }
+  } else if (kind === 'steel') {
+    for (let i = 0; i < 128; i++) { g.fillStyle = `rgba(0,0,0,${rnd(0, 0.06)})`; g.fillRect(0, i, 128, 1); }
+    g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3; g.strokeRect(4, 4, 120, 120);
+    g.fillStyle = 'rgba(0,0,0,.3)';
+    for (const [x, y] of [[12, 12], [116, 12], [12, 116], [116, 116]]) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
+  } else {
+    for (let i = 0; i < 1800; i++) {
+      const v = rnd(0, 1) < 0.5 ? 0 : 255;
+      g.fillStyle = `rgba(${v},${v},${v},${rnd(0.03, 0.12)})`;
+      g.fillRect(rnd(0, 128), rnd(0, 128), rnd(1, 3), rnd(1, 3));
+    }
+    if (kind === 'rc') { g.strokeStyle = 'rgba(0,0,0,.12)'; g.lineWidth = 2; g.strokeRect(3, 3, 122, 122); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+const matTex = {};
+const sharedMats = {};
+for (const k of MAT_KEYS) {
+  matTex[k] = makeTexture(k);
+  const m = MATS[k];
+  sharedMats[k] = new THREE.MeshStandardMaterial({ color: m.color, map: matTex[k], roughness: m.rough, metalness: m.metal });
+}
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 });
+
+const geoCache = {};
+function geoFor(p) {
+  const d = dims(p);
+  const key = d.join(',');
+  if (!geoCache[key]) {
+    const g = new THREE.BoxGeometry(d[0] - 0.01, d[1] - 0.01, d[2] - 0.01);
+    geoCache[key] = { g, e: new THREE.EdgesGeometry(g) };
+  }
+  return geoCache[key];
+}
+
+// 地面
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: 0x8a9a6b, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.75;
+ground.receiveShadow = true;
+scene.add(ground);
+// 地坑 (固定基座)
+const pit = new THREE.Mesh(new THREE.BoxGeometry(N + 2.4, 0.3, N + 2.4), new THREE.MeshStandardMaterial({ color: 0x55606b, roughness: 0.9 }));
+pit.position.y = -0.62; pit.receiveShadow = true; scene.add(pit);
+
+// 震動台
+const tableGroup = new THREE.Group();
+scene.add(tableGroup);
+const tableMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(N + 1, TABLE_T, N + 1),
+  new THREE.MeshStandardMaterial({ color: 0x3c4a5a, roughness: 0.6, metalness: 0.3 }));
+tableMesh.position.y = -TABLE_T / 2;
+tableMesh.receiveShadow = true; tableMesh.castShadow = true;
+tableGroup.add(tableMesh);
+{ // 警示邊條
+  const c = document.createElement('canvas'); c.width = 128; c.height = 16;
+  const g = c.getContext('2d');
+  for (let i = -2; i < 16; i++) { g.fillStyle = i % 2 ? '#111' : '#f5b800'; g.beginPath(); g.moveTo(i * 16, 16); g.lineTo(i * 16 + 8, 0); g.lineTo(i * 16 + 16, 0); g.lineTo(i * 16 + 8, 16); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(6, 1); t.colorSpace = THREE.SRGBColorSpace;
+  const sm = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
+  for (let k = 0; k < 4; k++) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(N + 1, TABLE_T * 0.6), sm);
+    const a = k * Math.PI / 2;
+    s.position.set(Math.sin(a) * ((N + 1) / 2 + 0.002), -TABLE_T / 2, Math.cos(a) * ((N + 1) / 2 + 0.002));
+    s.rotation.y = a;
+    tableGroup.add(s);
+  }
+}
+const grid = new THREE.GridHelper(N, N, 0x9fb4c8, 0x6a7d90);
+grid.position.y = 0.003;
+grid.material.transparent = true; grid.material.opacity = 0.55;
+tableGroup.add(grid);
+// 周邊幾棟背景建築
+{
+  const bm = new THREE.MeshStandardMaterial({ color: 0xc9cfd6, roughness: 0.9 });
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  for (let i = 0; i < 26; i++) {
+    const a = rnd(0, Math.PI * 2), r = rnd(38, 70);
+    const h = rnd(4, 22), w = rnd(3, 7);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bm);
+    b.position.set(Math.cos(a) * r, -0.75 + h / 2, Math.sin(a) * r);
+    scene.add(b);
+  }
+}
+
+// ============================================================
+//  建造模式：網格與零件
+// ============================================================
+const pieceGroup = new THREE.Group();
+scene.add(pieceGroup);
+let meshes = [];
+
+function buildMesh(p, ownMat) {
+  const { g, e } = geoFor(p);
+  const mesh = new THREE.Mesh(g, ownMat ? sharedMats[p.mat].clone() : sharedMats[p.mat]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.add(new THREE.LineSegments(e, edgeMat));
+  mesh.position.copy(centerOf(p));
+  mesh.userData.piece = p;
+  mesh.updateMatrixWorld(true); // 讓剛放的零件立刻可以被滑鼠點到
+  return mesh;
+}
+function rebuildMeshes() {
+  for (const m of meshes) { pieceGroup.remove(m); if (m.material !== sharedMats[m.userData.piece.mat]) m.material.dispose(); }
+  meshes = pieces.map(p => buildMesh(p, false));
+  for (const m of meshes) pieceGroup.add(m);
+  updateStats();
+}
+
+const ghostMatOK = new THREE.MeshBasicMaterial({ color: 0x46e08a, transparent: true, opacity: 0.45, depthWrite: false });
+const ghostMatBad = new THREE.MeshBasicMaterial({ color: 0xff4d4f, transparent: true, opacity: 0.45, depthWrite: false });
+const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ghostMatOK);
+ghost.visible = false;
+scene.add(ghost);
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+function pickAt(ev) {
+  const r = canvas.getBoundingClientRect();
+  pointer.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+  pointer.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects([tableMesh, ...meshes], false);
+  return hits[0] || null;
+}
+
+function placementFor(hit) {
+  if (!hit) return null;
+  const np = { type: state.type, mat: state.mat, rot: (state.type === 'wall' || state.type === 'beam') ? state.rot : 0, x: 0, z: 0, y: 0 };
+  if (hit.object === tableMesh) {
+    const n = hit.face.normal;
+    if (n.y < 0.5) return null;
+    np.x = Math.floor(hit.point.x + N / 2);
+    np.z = Math.floor(hit.point.z + N / 2);
+    np.y = 0;
+  } else {
+    const p = hit.object.userData.piece;
+    const n = hit.face.normal;
+    if (n.y > 0.5) { np.x = p.x; np.z = p.z; np.y = p.y + hOf(p); }
+    else if (n.y < -0.5) { np.x = p.x; np.z = p.z; np.y = p.y - hOf(np); }
+    else {
+      np.y = p.y;
+      if (Math.abs(n.x) > Math.abs(n.z)) { np.x = p.x + Math.sign(n.x); np.z = p.z; }
+      else { np.x = p.x; np.z = p.z + Math.sign(n.z); }
+    }
+  }
+  np.valid = np.x >= 0 && np.x < N && np.z >= 0 && np.z < N && np.y >= -1e-6 && np.y + hOf(np) <= MAXH + 1e-6 && !overlapsAny(np);
+  return np;
+}
+
+function updateGhost(ev) {
+  if (state.mode !== 'build') { ghost.visible = false; return; }
+  const hit = pickAt(ev);
+  if (state.tool === 'erase') {
+    if (hit && hit.object !== tableMesh) {
+      const p = hit.object.userData.piece;
+      const d = dims(p);
+      ghost.geometry.dispose();
+      ghost.geometry = new THREE.BoxGeometry(d[0] + 0.04, d[1] + 0.04, d[2] + 0.04);
+      ghost.position.copy(centerOf(p));
+      ghost.material = ghostMatBad; ghost.visible = true;
+    } else ghost.visible = false;
+    return;
+  }
+  const np = placementFor(hit);
+  if (!np) { ghost.visible = false; return; }
+  const d = dims(np);
+  ghost.geometry.dispose();
+  ghost.geometry = new THREE.BoxGeometry(d[0], d[1], d[2]);
+  ghost.position.copy(centerOf(np));
+  ghost.material = np.valid ? ghostMatOK : ghostMatBad;
+  ghost.visible = true;
+}
+
+function pushUndo() {
+  undoStack.push(JSON.stringify(pieces));
+  if (undoStack.length > 100) undoStack.shift();
+}
+function undo() {
+  if (!undoStack.length || state.mode !== 'build') return;
+  pieces = JSON.parse(undoStack.pop());
+  nextId = pieces.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+  rebuildMeshes(); saveLocal();
+}
+function placeAt(ev) {
+  const np = placementFor(pickAt(ev));
+  if (!np || !np.valid) { if (np) sfxClick(true); return; }
+  pushUndo();
+  delete np.valid;
+  np.id = nextId++;
+  pieces.push(np);
+  const m = buildMesh(np, false);
+  meshes.push(m); pieceGroup.add(m);
+  updateStats(); saveLocal(); sfxClick(false);
+}
+function eraseAt(ev) {
+  const hit = pickAt(ev);
+  if (!hit || hit.object === tableMesh) return;
+  const p = hit.object.userData.piece;
+  pushUndo();
+  pieces = pieces.filter(q => q !== p);
+  pieceGroup.remove(hit.object);
+  meshes = meshes.filter(m => m !== hit.object);
+  updateStats(); saveLocal(); sfxClick(true);
+}
+
+let downInfo = null;
+canvas.addEventListener('pointerdown', ev => {
+  downInfo = { x: ev.clientX, y: ev.clientY, t: performance.now(), b: ev.button };
+  ensureAudio();
+});
+canvas.addEventListener('pointermove', ev => updateGhost(ev));
+canvas.addEventListener('pointerup', ev => {
+  if (!downInfo) return;
+  const moved = Math.hypot(ev.clientX - downInfo.x, ev.clientY - downInfo.y);
+  const b = downInfo.b; downInfo = null;
+  if (moved > 6 || state.mode !== 'build') return;
+  if (b === 2 || (b === 0 && (state.tool === 'erase' || ev.shiftKey))) eraseAt(ev);
+  else if (b === 0) placeAt(ev);
+  updateGhost(ev);
+});
+canvas.addEventListener('pointerleave', () => { ghost.visible = false; });
+canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+
+function updateStats() {
+  let mass = 0, cost = 0, h = 0;
+  for (const p of pieces) {
+    mass += massOf(p); cost += volume(p) * MATS[p.mat].cost * 10;
+    h = Math.max(h, p.y + hOf(p));
+  }
+  document.getElementById('stCount').textContent = pieces.length;
+  document.getElementById('stHeight').textContent = h.toFixed(2).replace(/\.?0+$/, '');
+  document.getElementById('stMass').textContent = mass.toFixed(1);
+  document.getElementById('stCost').textContent = Math.round(cost);
+}
+
+// ============================================================
+//  範例建築
+// ============================================================
+function presetPieces(name) {
+  const out = [];
+  const add = (type, mat, x, z, y, rot = 0) => out.push({ type, mat, x, z, y, rot });
+  if (name === 'house') {
+    const x0 = 2, x1 = 7, z0 = 3, z1 = 6;
+    for (let y = 0; y < 2; y++) {
+      for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) add('cube', 'wood', x, z, y);
+      for (let x = x0 + 1; x < x1; x++) {
+        if (!(y === 0 && x === 4)) add('wall', 'wood', x, z0, y, 0);
+        add('wall', 'wood', x, z1, y, 0);
+      }
+      for (let z = z0 + 1; z < z1; z++) { add('wall', 'wood', x0, z, y, 1); add('wall', 'wood', x1, z, y, 1); }
+    }
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) add('slab', 'wood', x, z, 2);
+  } else if (name === 'frame') {
+    const xs = [3, 6], zs = [3, 6];
+    let y = 0;
+    for (let f = 0; f < 5; f++) {
+      for (const x of xs) for (const z of zs) add('pillar', 'steel', x, z, y);
+      y += 1;
+      for (let x = 3; x <= 6; x++) for (let z = 3; z <= 6; z++) add('slab', 'rc', x, z, y);
+      y += 0.25;
+    }
+  } else if (name === 'tower') {
+    for (let y = 0; y < 9; y++) for (const [x, z] of [[4, 4], [5, 4], [4, 5], [5, 5]]) add('cube', 'brick', x, z, y);
+  } else if (name === 'pyramid') {
+    for (let l = 0; l < 5; l++) {
+      const lo = 1 + l, hi = 8 - l;
+      if (lo > hi) break;
+      for (let x = lo; x <= hi; x++) for (let z = lo; z <= hi; z++) add('cube', 'concrete', x, z, l);
+    }
+  } else if (name === 'core') {
+    let y = 0;
+    for (let f = 0; f < 6; f++) {
+      for (let x = 3; x <= 6; x++) for (let z = 3; z <= 6; z++) {
+        const edge = x === 3 || x === 6 || z === 3 || z === 6;
+        const core = (x === 4 || x === 5) && (z === 4 || z === 5);
+        if (core) add('cube', 'rc', x, z, y);
+        else if (edge && (x === 3 || x === 6) && (z === 3 || z === 6)) add('pillar', 'rc', x, z, y);
+      }
+      y += 1;
+      for (let x = 3; x <= 6; x++) for (let z = 3; z <= 6; z++) add('slab', 'rc', x, z, y);
+      y += 0.25;
+    }
+  }
+  return out;
+}
+function loadPieces(list) {
+  pieces = list.map((p, i) => ({ ...p, id: i + 1 }));
+  nextId = pieces.length + 1;
+  rebuildMeshes(); saveLocal();
+}
+
+// 儲存 / 分享
+function encodeDesign() {
+  const arr = pieces.map(p => [TYPE_KEYS.indexOf(p.type), MAT_KEYS.indexOf(p.mat), p.x, p.z, Math.round(p.y * 4), p.rot]);
+  return btoa(JSON.stringify(arr)).replace(/=+$/, '');
+}
+function decodeDesign(s) {
+  const arr = JSON.parse(atob(s));
+  return arr.map(a => ({ type: TYPE_KEYS[a[0]], mat: MAT_KEYS[a[1]], x: a[2], z: a[3], y: a[4] / 4, rot: a[5] }))
+    .filter(p => p.type && p.mat);
+}
+function saveLocal() { try { localStorage.setItem('eq_design', encodeDesign()); } catch (e) {} }
+
+// ============================================================
+//  物理模擬
+// ============================================================
+let world = null, tableBody = null, bodies = [], joints = [], sim = null;
+
+function pgaOf(M) { return 0.35 * Math.pow(2, M - 4); } // m/s²
+function intensityOf(gal) {
+  if (gal < 0.8) return '0';
+  if (gal < 2.5) return '1';
+  if (gal < 8) return '2';
+  if (gal < 25) return '3';
+  if (gal < 80) return '4';
+  if (gal < 140) return '5弱';
+  if (gal < 250) return '5強';
+  if (gal < 440) return '6弱';
+  if (gal < 800) return '6強';
+  return '7';
+}
+
+function makeWave(fmin, fmax, n) {
+  const comps = [];
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const w = 0.4 + Math.random();
+    comps.push({ w, om: 2 * Math.PI * (fmin + Math.random() * (fmax - fmin)), ph: Math.random() * Math.PI * 2 });
+    sum += w;
+  }
+  comps.forEach(c => c.w /= sum);
+  return comps;
+}
+function waveEval(comps, t, pga) { // 回傳 位移, 速度, 加速度
+  let d = 0, v = 0, a = 0;
+  for (const c of comps) {
+    const s = Math.sin(c.om * t + c.ph), co = Math.cos(c.om * t + c.ph);
+    a += pga * c.w * s;
+    v += -pga * c.w / c.om * co;
+    d += -pga * c.w / (c.om * c.om) * s;
+  }
+  return [d, v, a];
+}
+
+const PRE_ROLL = 1.5; // 開始前讓建築在重力下穩定的時間
+
+function startSim() {
+  if (!pieces.length) { toast('先在震動台上蓋點東西吧！'); return; }
+  ensureAudio();
+  stopSim(true);
+  state.mode = 'sim';
+  ghost.visible = false;
+  document.body.classList.add('simming');
+
+  world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.solver.iterations = 30;
+  world.allowSleep = false;
+  world.defaultContactMaterial.friction = 0.45;
+  world.defaultContactMaterial.restitution = 0.02;
+  world.defaultContactMaterial.contactEquationStiffness = 5e7;
+  world.defaultContactMaterial.contactEquationRelaxation = 3;
+
+  const groundBody = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane() });
+  groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+  groundBody.position.y = -0.75;
+  world.addBody(groundBody);
+
+  tableBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0 });
+  tableBody.addShape(new CANNON.Box(new CANNON.Vec3((N + 1) / 2, TABLE_T / 2, (N + 1) / 2)));
+  tableBody.position.set(0, -TABLE_T / 2, 0);
+  world.addBody(tableBody);
+
+  // 用模擬專用的網格 (每個零件獨立材質以顯示受力)
+  for (const m of meshes) pieceGroup.remove(m);
+  meshes = pieces.map(p => buildMesh(p, true));
+  meshes.forEach(m => pieceGroup.add(m));
+
+  bodies = pieces.map((p, i) => {
+    const d = dims(p);
+    const b = new CANNON.Body({ mass: massOf(p) });
+    b.addShape(new CANNON.Box(new CANNON.Vec3(d[0] / 2 - 0.004, d[1] / 2 - 0.004, d[2] / 2 - 0.004)));
+    const c = centerOf(p);
+    b.position.set(c.x, c.y, c.z);
+    b.linearDamping = 0.02; b.angularDamping = 0.05;
+    world.addBody(b);
+    return b;
+  });
+
+  const jl = computeJoints(pieces);
+  if (state.quake.anchor) {
+    pieces.forEach((p, i) => { if (p.y < 1e-6) jl.push({ a: i, b: -1, strength: strengthOf(p) * 1.6, vsign: -1 }); });
+  }
+  const pieceJoints = pieces.map(() => []);
+  joints = jl.map((j, k) => {
+    const bA = bodies[j.a], bB = j.b < 0 ? tableBody : bodies[j.b];
+    const c = new CANNON.LockConstraint(bA, bB, { maxForce: j.strength * DT }); // 求解器限制的是衝量
+    c.collideConnected = false;
+    if (j.vsign) { c.equations[1].maxForce = j.strength * DT / 0.12; c.equations[1].minForce = -j.strength * DT / 0.12; }
+    world.addConstraint(c);
+    pieceJoints[j.a].push(k); if (j.b >= 0) pieceJoints[j.b].push(k);
+    return { ...j, c, hp: 1, stress: 0, broken: false };
+  });
+
+  const q = state.quake;
+  sim = {
+    t: -PRE_ROLL,
+    wx: makeWave(0.7, 3.2, 6),
+    wz: makeWave(0.7, 3.2, 6),
+    wy: makeWave(2.0, 6.0, 4),
+    mode: q.mode, mag0: q.mag, dur: q.dur, dir: q.dir,
+    orig: pieces.map(p => centerOf(p)),
+    pieceJoints,
+    totalJoints: joints.length,
+    brokenJoints: 0,
+    collapse: 0,
+    maxMag: 0, maxGal: 0, curMag: 0, curGal: 0,
+    over: false, result: null, endShown: false, endTimer: 0,
+    acc: 0, seis: [], lastCrack: 0,
+  };
+  showSimUI(true);
+}
+
+function stopSim(silent) {
+  if (!world) return;
+  world = null; tableBody = null; bodies = []; joints = []; sim = null;
+  tableGroup.position.set(0, 0, 0);
+  state.mode = 'build';
+  document.body.classList.remove('simming');
+  rebuildMeshes();
+  showSimUI(false);
+  hideModal();
+  setRumble(0);
+}
+
+function currentMag(t) {
+  if (t < 0) return 0;
+  if (sim.mode === 'endurance') return Math.min(10, sim.mag0 + t * 0.1);
+  return sim.mag0;
+}
+function envelope(t) {
+  if (t < 0) return 0;
+  let e = Math.min(1, t / 2);
+  if (sim.mode === 'fixed') e *= Math.max(0, Math.min(1, (sim.dur - t) / 4));
+  return e * e * (3 - 2 * e) || 0;
+}
+
+const DT = 1 / 120;
+// 接合點受力：以「地震造成的額外受力」為主，加上一部分靜態受力。
+// 材料耐壓遠大於抗拉/抗剪，所以垂直壓力只算一小部分。
+const STATIC_W = 0.3;
+function eqForce(j, k) {
+  let m = j.c.equations[k].multiplier;
+  if (k === 1 && j.vsign) { const comp = m * j.vsign; m = comp > 0 ? comp * 0.12 : comp; }
+  return m;
+}
+function jointForce(j) {
+  let f = 0;
+  for (let k = 0; k < 6; k++) {
+    const m = eqForce(j, k);
+    const v = j.base ? Math.abs(m - j.base[k]) + STATIC_W * Math.abs(j.base[k]) : Math.abs(m) * STATIC_W;
+    if (v > f) f = v;
+  }
+  return f;
+}
+function captureBase() {
+  for (const j of joints) {
+    if (j.broken) continue;
+    j.base = [0, 1, 2, 3, 4, 5].map(k => eqForce(j, k));
+  }
+}
+
+function stepSim() {
+  const s = sim;
+  s.t += DT;
+  const t = s.t;
+  const M = currentMag(t);
+  const pga = pgaOf(M) * envelope(t);
+  const tt = Math.max(0, t);
+  const X = waveEval(s.wx, tt, pga);
+  const Z = s.dir === 'x' ? [0, 0, 0] : waveEval(s.wz, tt, pga * 0.75);
+  const Y = s.dir === 'xyz' ? waveEval(s.wy, tt, pga * 0.4) : [0, 0, 0];
+  tableBody.position.set(X[0], -TABLE_T / 2 + Y[0], Z[0]);
+  tableBody.velocity.set(X[1], Y[1], Z[1]);
+  world.step(DT);
+  if (!s.baseTaken && t >= -0.05) { captureBase(); s.baseTaken = true; }
+
+  s.curMag = M; s.curGal = Math.hypot(X[2], Z[2], Y[2]) * 100;
+  if (!s.over && t > 0) {
+    s.maxMag = Math.max(s.maxMag, M);
+    s.maxGal = Math.max(s.maxGal, pgaOf(M) * envelope(t) * 100);
+  }
+  s.seis.push(X[2]);
+  if (s.seis.length > 1200) s.seis.shift();
+
+  // 接合點受力檢查
+  if (t > -PRE_ROLL + 0.25) {
+    for (const j of joints) {
+      if (j.broken) continue;
+      const ratio = jointForce(j) / j.strength;
+      j.stress += (ratio - j.stress) * 0.15;
+      if (ratio > 0.8) j.hp -= DT * (ratio - 0.55) * 3.5;
+      if (j.hp <= 0) {
+        j.broken = true;
+        world.removeConstraint(j.c);
+        s.brokenJoints++;
+        if (s.t - s.lastCrack > 0.04) { sfxCrack(); s.lastCrack = s.t; }
+      }
+    }
+  }
+}
+
+const COLLAPSE_AT = 0.4;
+function evaluateCollapse() {
+  const s = sim;
+  let fallen = 0;
+  const tp = tableBody.position;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i], o = s.orig[i];
+    const dy = o.y - b.position.y;
+    const dh = Math.hypot(b.position.x - tp.x - o.x, b.position.z - tp.z - o.z);
+    const up = Math.abs(1 - 2 * (b.quaternion.x * b.quaternion.x + b.quaternion.z * b.quaternion.z)); // 上方向的 y 分量
+    if (dy > 0.45 || dh > 0.9 || b.position.y < -0.3 || up < 0.85) fallen++;
+    else if (s.pieceJoints[i].length && s.pieceJoints[i].every(k => joints[k].broken)) fallen += 0.6; // 完全脫離的零件也算嚴重損壞
+  }
+  s.collapse = bodies.length ? fallen / bodies.length : 0;
+  if (!s.over) {
+    if (s.collapse >= COLLAPSE_AT && s.t > 0) {
+      s.over = true; s.result = { win: false, time: s.t, mag: s.maxMag, gal: s.maxGal };
+    } else if (s.collapse >= COLLAPSE_AT) {
+      s.over = true; s.result = { win: false, time: 0, mag: 0, gal: 0, selfCollapse: true };
+    } else if (s.mode === 'fixed' && s.t >= s.dur) {
+      s.over = true; s.result = { win: true, time: s.dur, mag: s.maxMag, gal: s.maxGal };
+    } else if (s.mode === 'endurance' && s.t >= 120) {
+      s.over = true; s.result = { win: true, time: s.t, mag: s.maxMag, gal: s.maxGal };
+    }
+  }
+}
+
+const red = new THREE.Color(0xff2a1a);
+function syncMeshes() {
+  tableGroup.position.set(tableBody.position.x, tableBody.position.y + TABLE_T / 2, tableBody.position.z);
+  for (let i = 0; i < bodies.length; i++) {
+    const m = meshes[i], b = bodies[i];
+    m.position.copy(b.position);
+    m.quaternion.copy(b.quaternion);
+    let st = 0;
+    for (const k of sim.pieceJoints[i]) { const j = joints[k]; if (!j.broken && j.stress > st) st = j.stress; }
+    const k = Math.max(0, Math.min(1, (st - 0.35) / 0.65));
+    m.material.color.setHex(MATS[m.userData.piece.mat].color).lerp(red, k * 0.5);
+    m.material.emissive.setRGB(k * 0.9, k * 0.12, 0);
+  }
+}
+
+// ============================================================
+//  UI
+// ============================================================
+const $ = id => document.getElementById(id);
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function buildPalette() {
+  const tb = $('typeBtns');
+  TYPE_KEYS.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.dataset.k = k;
+    b.innerHTML = `<span class="icon">${TYPES[k].icon}</span>${TYPES[k].name}<span class="key">${i + 1}</span>`;
+    b.onclick = () => setType(k);
+    tb.appendChild(b);
+  });
+  const mb = $('matBtns');
+  MAT_KEYS.forEach(k => {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.dataset.k = k;
+    b.innerHTML = `<span class="sw" style="background:#${MATS[k].color.toString(16).padStart(6, '0')}"></span>${MATS[k].name}`;
+    b.onclick = () => setMat(k);
+    mb.appendChild(b);
+  });
+}
+function setType(k) {
+  state.type = k; setTool('place');
+  document.querySelectorAll('#typeBtns .btn').forEach(b => b.classList.toggle('active', b.dataset.k === k));
+}
+function setMat(k) {
+  state.mat = k; setTool('place');
+  document.querySelectorAll('#matBtns .btn').forEach(b => b.classList.toggle('active', b.dataset.k === k));
+  const m = MATS[k];
+  const maxS = 380, maxD = 7.8;
+  $('matInfo').innerHTML = `${m.desc}<br>強度 ${'█'.repeat(Math.round(m.strength / maxS * 6)).padEnd(6, '░')}　重量 ${'█'.repeat(Math.max(1, Math.round(m.density / maxD * 6))).padEnd(6, '░')}`;
+}
+function setTool(t) {
+  state.tool = t;
+  $('toolPlace').classList.toggle('active', t === 'place');
+  $('toolErase').classList.toggle('active', t === 'erase');
+}
+function setRot() {
+  state.rot = state.rot ? 0 : 1;
+  $('rotBtn').innerHTML = `<span class="icon">⟳</span>旋轉 ${state.rot ? '↕' : '↔'}<span class="key">R</span>`;
+  toast(state.type === 'wall' || state.type === 'beam' ? `方向：${state.rot ? '前後 (Z)' : '左右 (X)'}` : '旋轉只對「牆」和「樑」有效');
+}
+
+function segBind(id, fn) {
+  const seg = $(id);
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => {
+    seg.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    fn(b.dataset.v);
+  });
+}
+function refreshQuakeUI() {
+  const q = state.quake;
+  $('magVal').textContent = q.mag.toFixed(1);
+  $('magInt').textContent = `震度 ${intensityOf(pgaOf(q.mag) * 100)}`;
+  $('magLabel').textContent = q.mode === 'endurance' ? '起始規模' : '地震規模';
+  $('durRow').style.display = q.mode === 'fixed' ? '' : 'none';
+  $('modeHint').textContent = q.mode === 'endurance'
+    ? '地震會越來越強（每秒 +0.1 級），直到建築倒塌。撐越久分數越高！'
+    : '以固定規模搖晃一段時間，看建築能否撐過去。';
+}
+function refreshBest() {
+  const b = JSON.parse(localStorage.getItem('eq_best') || 'null');
+  $('bestRec').innerHTML = b && b.start ? `撐到 <b style="color:var(--accent)">規模 M${b.mag.toFixed(1)}</b>（震度 ${intensityOf(b.gal)}）<br>從 M${b.start.toFixed(1)} 起撐了 ${b.time.toFixed(1)} 秒・${b.count} 個零件・${b.cost} 萬元` : '尚無紀錄（以撐到的最大規模排名）';
+}
+
+function showSimUI(on) {
+  for (const id of ['left', 'right']) $(id).classList.toggle('sim-hidden', on);
+  $('hud').style.display = on ? 'flex' : 'none';
+  $('hudbars').style.display = on ? 'block' : 'none';
+  $('simctl').style.display = on ? 'flex' : 'none';
+  $('seismo').style.display = on ? 'block' : 'none';
+  grid.visible = !on;
+  state.speed = 1; $('slowBtn').classList.remove('active');
+}
+
+function updateHUD() {
+  const s = sim;
+  const t = Math.max(0, s.over && s.result ? s.result.time : s.t);
+  $('hTime').textContent = t.toFixed(1);
+  $('hMag').textContent = 'M ' + s.curMag.toFixed(1);
+  const g = pgaOf(s.curMag) * envelope(s.t) * 100;
+  $('hInt').textContent = intensityOf(g);
+  $('hPga').textContent = Math.round(g) + ' gal';
+  const integ = s.totalJoints ? 1 - s.brokenJoints / s.totalJoints : 1;
+  $('hJoint').textContent = Math.round(integ * 100) + '%';
+  $('hJointBar').style.width = (integ * 100) + '%';
+  $('hJointBar').style.background = integ > 0.7 ? 'var(--ok)' : integ > 0.4 ? 'var(--accent)' : 'var(--danger)';
+  const c = Math.min(1, s.collapse / COLLAPSE_AT);
+  $('hCol').textContent = Math.round(s.collapse * 100) + '%';
+  $('hColBar').style.width = (c * 100) + '%';
+  const cd = $('countdown');
+  if (s.t < 0) { cd.style.display = 'flex'; cd.textContent = Math.ceil(-s.t); }
+  else if (s.t < 0.6) { cd.style.display = 'flex'; cd.textContent = '開始！'; cd.style.fontSize = '90px'; }
+  else { cd.style.display = 'none'; cd.style.fontSize = ''; }
+}
+
+function drawSeismo() {
+  const c = $('seismoCanvas'), g = c.getContext('2d');
+  const W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  const data = sim.seis;
+  let mx = 2;
+  for (const v of data) mx = Math.max(mx, Math.abs(v));
+  g.strokeStyle = '#ff8a3d'; g.lineWidth = 2;
+  g.beginPath();
+  const n = 1200;
+  for (let i = 0; i < data.length; i++) {
+    const x = (i + (n - data.length)) / n * W;
+    const y = H / 2 - data[i] / mx * (H / 2 - 10);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.stroke();
+}
+
+function showResult() {
+  const r = sim.result;
+  const cnt = pieces.length;
+  const cost = Math.round(pieces.reduce((a, p) => a + volume(p) * MATS[p.mat].cost * 10, 0));
+  $('mRecord').textContent = '';
+  if (r.selfCollapse) {
+    $('mTitle').textContent = '還沒開始就倒了…';
+    $('mSub').textContent = '建築在自身重量下就無法支撐';
+    $('mBig').textContent = '0.0 秒';
+    $('mDetail').innerHTML = '試著加強接合（用更強的材料），或讓懸空的部分有支撐。';
+  } else if (r.win) {
+    $('mTitle').textContent = '🎉 撐過去了！';
+    $('mSub').textContent = sim.mode === 'fixed' ? `成功撐過 M${sim.mag0.toFixed(1)} 地震` : '撐滿 120 秒，結構堪稱傳奇！';
+    $('mBig').textContent = r.time.toFixed(1) + ' 秒';
+    $('mDetail').innerHTML = `最大規模 M${r.mag.toFixed(1)}・震度 ${intensityOf(r.gal)}<br>結構完整度 ${Math.round((1 - sim.brokenJoints / Math.max(1, sim.totalJoints)) * 100)}%・${cnt} 個零件・${cost} 萬元`;
+  } else {
+    $('mTitle').textContent = '💥 建築倒塌了！';
+    $('mSub').textContent = '超過 40% 的零件倒下、掉落或完全脫離';
+    $('mBig').textContent = r.time.toFixed(1) + ' 秒';
+    $('mDetail').innerHTML = `在 規模 M${r.mag.toFixed(1)}（震度 ${intensityOf(r.gal)}，${Math.round(r.gal)} gal）時倒塌<br>${cnt} 個零件・${cost} 萬元`;
+  }
+  if (sim.mode === 'endurance' && !r.selfCollapse) {
+    const best = JSON.parse(localStorage.getItem('eq_best') || 'null');
+    if (!best || !best.start || r.mag > best.mag + 1e-6 || (Math.abs(r.mag - best.mag) < 1e-6 && r.time > best.time)) {
+      localStorage.setItem('eq_best', JSON.stringify({ time: r.time, mag: r.mag, gal: r.gal, count: cnt, cost, start: sim.mag0 }));
+      $('mRecord').textContent = best ? '🏆 新紀錄！' : '🏆 首次紀錄！';
+      refreshBest();
+    }
+  }
+  $('modal').style.display = 'flex';
+}
+function hideModal() { $('modal').style.display = 'none'; }
+
+// 事件綁定
+buildPalette();
+setType('cube'); setMat('concrete');
+$('toolPlace').onclick = () => setTool('place');
+$('toolErase').onclick = () => setTool('erase');
+$('rotBtn').onclick = setRot;
+$('undoBtn').onclick = undo;
+$('clearBtn').onclick = () => { if (!pieces.length) return; pushUndo(); loadPieces([]); toast('已清空（可按 Ctrl+Z 復原）'); };
+$('presetSel').onchange = e => {
+  const v = e.target.value; if (!v) return;
+  pushUndo(); loadPieces(presetPieces(v)); e.target.value = '';
+  toast('已載入範例（可按 Ctrl+Z 復原）');
+};
+$('shareBtn').onclick = async () => {
+  const url = location.origin + location.pathname + '#b=' + encodeDesign();
+  history.replaceState(null, '', url);
+  try { await navigator.clipboard.writeText(url); toast('分享連結已複製！'); }
+  catch (e) { toast('網址列已更新，複製網址即可分享'); }
+};
+segBind('modeSeg', v => { state.quake.mode = v; refreshQuakeUI(); });
+segBind('durSeg', v => { state.quake.dur = +v; });
+segBind('dirSeg', v => { state.quake.dir = v; });
+$('magRange').oninput = e => { state.quake.mag = +e.target.value; refreshQuakeUI(); };
+$('anchorChk').onchange = e => { state.quake.anchor = e.target.checked; };
+$('startBtn').onclick = startSim;
+$('backBtn').onclick = () => stopSim();
+$('restartBtn').onclick = () => startSim();
+$('slowBtn').onclick = () => { state.speed = state.speed === 1 ? 0.35 : 1; $('slowBtn').classList.toggle('active', state.speed !== 1); };
+$('mBack').onclick = () => stopSim();
+$('mRetry').onclick = () => startSim();
+$('mWatch').onclick = hideModal;
+$('muteBtn').onclick = () => {
+  state.muted = !state.muted;
+  $('muteBtn').textContent = state.muted ? '🔇 靜音' : '🔊 音效';
+  if (state.muted) setRumble(0);
+};
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.code === 'Space') { e.preventDefault(); state.mode === 'build' ? startSim() : stopSim(); return; }
+  if (state.mode !== 'build') return;
+  const n = parseInt(e.key);
+  if (n >= 1 && n <= TYPE_KEYS.length) setType(TYPE_KEYS[n - 1]);
+  else if (e.key.toLowerCase() === 'r') setRot();
+  else if (e.key.toLowerCase() === 'x') setTool(state.tool === 'erase' ? 'place' : 'erase');
+});
+
+// ============================================================
+//  音效 (Web Audio 合成)
+// ============================================================
+let actx = null, rumbleGain = null;
+function ensureAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = actx.sampleRate * 2;
+    const buf = actx.createBuffer(1, len, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140;
+    rumbleGain = actx.createGain(); rumbleGain.gain.value = 0;
+    src.connect(lp).connect(rumbleGain).connect(actx.destination);
+    src.start();
+  } catch (e) { actx = null; }
+}
+function setRumble(v) {
+  if (!rumbleGain) return;
+  rumbleGain.gain.setTargetAtTime(state.muted ? 0 : v, actx.currentTime, 0.1);
+}
+function noiseBurst(dur, freq, q, vol) {
+  if (!actx || state.muted) return;
+  const len = Math.floor(actx.sampleRate * dur);
+  const buf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+  const g = actx.createGain(); g.gain.value = vol;
+  src.connect(bp).connect(g).connect(actx.destination); src.start();
+}
+function sfxCrack() { noiseBurst(0.18, 900 + Math.random() * 1500, 1.2, 0.5); }
+function sfxClick(bad) { noiseBurst(0.05, bad ? 300 : 2200, 3, 0.25); }
+
+// ============================================================
+//  主迴圈
+// ============================================================
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (state.mode === 'sim' && sim) {
+    sim.acc += dt * state.speed;
+    let n = 0;
+    while (sim.acc >= DT && n < 6) { stepSim(); sim.acc -= DT; n++; }
+    if (n === 6) sim.acc = 0;
+    evaluateCollapse();
+    syncMeshes();
+    updateHUD();
+    drawSeismo();
+    setRumble(Math.min(0.9, sim.curGal / 700) * (state.speed < 1 ? 0.5 : 1));
+    if (sim.over && !sim.endShown) {
+      sim.endTimer += dt;
+      if (sim.endTimer > (sim.result.win ? 0.3 : 1.8)) { sim.endShown = true; showResult(); }
+    }
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// 初始化
+refreshQuakeUI(); refreshBest();
+(function init() {
+  const m = location.hash.match(/#b=([A-Za-z0-9+/]+)/);
+  try {
+    if (m) { loadPieces(decodeDesign(m[1])); toast('已載入分享的建築'); }
+    else {
+      const s = localStorage.getItem('eq_design');
+      if (s) loadPieces(decodeDesign(s));
+      else loadPieces(presetPieces('house'));
+    }
+  } catch (e) { loadPieces(presetPieces('house')); }
+})();
+window.__eq = { get sim() { return sim; }, get joints() { return joints; }, presetPieces, loadPieces, startSim, stopSim, state, stepSim, evaluateCollapse, jointForce };
+loop();
+</script>
+</body>
+</html>
